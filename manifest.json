@@ -1,0 +1,16 @@
+{
+  "name": "Cris Quadro de Missões",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "description": "Quadro de missões com papéis presos por alfinetes. O mestre coloca e move; os jogadores leem.",
+  "author": "@mestremxrpg no Youtube",
+  "icon": "https://emixiszao.github.io/cris-missoes/icon.svg",
+  "background_url": "https://emixiszao.github.io/cris-missoes/background.html",
+  "action": {
+    "title": "Missões",
+    "icon": "https://emixiszao.github.io/cris-missoes/icon.svg",
+    "popover": "https://emixiszao.github.io/cris-missoes/abrir.html",
+    "width": 24,
+    "height": 24
+  }
+}

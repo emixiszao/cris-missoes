@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quadro de Missões</title>
+<style>
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:transparent; color:#fff;
+               font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+  button, input { font:inherit; }
+
+  #raiz { position:fixed; inset:0; display:flex; gap:12px; padding:12px; }
+  #area { flex:1; min-width:0; height:100%; display:flex; align-items:center; justify-content:center; }
+  #caixa { position:relative; flex:none; box-shadow:0 14px 50px rgba(0,0,0,.75); border-radius:6px; overflow:hidden; }
+
+  /* ---------- o palco de 1280 x 720 ---------- */
+  #palco { position:absolute; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; overflow:hidden; }
+  #cortica { position:absolute; inset:0; background:#b2845a url(cortica.jpg) center / 100% 100% no-repeat; }
+  #papeis { position:absolute; inset:0; }
+  /* a layer fica POR CIMA de tudo do quadro; só a janela do meio deixa ver o que está atrás */
+  #layer { position:absolute; left:0; top:0; width:1280px; height:720px; pointer-events:none; z-index:50; user-select:none; }
+
+  /* ---------- papéis ---------- */
+  .papel { position:absolute; touch-action:none; }
+  .balanco { position:relative; transform-origin:50% 0; will-change:transform; }
+  .balanco img { display:block; width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 5px 6px rgba(0,0,0,.5)); -webkit-user-drag:none; user-select:none; pointer-events:none; }
+  .pino { position:absolute; left:50%; top:-12px; width:22px; height:28px; margin-left:-11px; pointer-events:none; z-index:2; }
+  .pino svg { width:100%; height:100%; display:block; overflow:visible; filter:drop-shadow(1px 3px 2px rgba(0,0,0,.55)); }
+  .gm .papel { cursor:grab; }
+  .gm .papel.arrastando { cursor:grabbing; z-index:20; }
+  .jogador .papel { cursor:pointer; }
+  .jogador .papel:hover .balanco img { filter:drop-shadow(0 5px 6px rgba(0,0,0,.5)) brightness(1.06); }
+
+  /* ---------- leitura ---------- */
+  #dim { position:absolute; inset:0; z-index:100; background:rgba(0,0,0,.78); opacity:0; pointer-events:none; }
+  #dim.on { pointer-events:auto; }
+  #voando { position:absolute; left:0; top:0; z-index:110; transform-origin:50% 0; will-change:transform; }
+  #voando img { display:block; width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 12px 30px rgba(0,0,0,.75)); user-select:none; -webkit-user-drag:none; }
+  #xleitura { position:absolute; z-index:120; width:38px; height:38px; border-radius:50%; border:2px solid rgba(255,255,255,.8);
+              background:rgba(14,12,18,.92); color:#fff; font-size:20px; line-height:1; cursor:pointer; opacity:0; pointer-events:none;
+              box-shadow:0 4px 14px rgba(0,0,0,.6); transition:opacity .25s; }
+  #xleitura.on { opacity:1; pointer-events:auto; }
+  #xleitura:hover { background:#7d2630; }
+
+  /* ---------- fechar o quadro (fica na margem da janela) ---------- */
+  #x { position:fixed; top:12px; right:12px; z-index:200; width:38px; height:38px; border-radius:50%; border:2px solid rgba(255,255,255,.7);
+       background:rgba(14,12,18,.92); color:#fff; font-size:19px; line-height:1; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.6); }
+  #x:hover { background:#7d2630; }
+  #x:focus-visible, #xleitura:focus-visible, #gm button:focus-visible { outline:2px solid #7a5cd6; outline-offset:2px; }
+
+  /* ---------- painel do mestre ---------- */
+  #gm { width:290px; flex:none; align-self:stretch; overflow:auto; padding:12px; background:#16131d; border:1px solid #3a3350; border-radius:12px; }
+  #gm[hidden] { display:none; }
+  #gm button { border:0; border-radius:8px; padding:8px 10px; color:#fff; font-weight:600; cursor:pointer; background:#2e2840; }
+  #gm button:hover { filter:brightness(1.25); }
+  #gm button.principal { background:#7a5cd6; width:100%; padding:11px; }
+  #gm button.perigo { background:#7d2630; }
+  #gm h2 { margin:0 44px 10px 0; font-size:15px; }
+  #gm .dica { color:#9a93ad; font-size:12px; line-height:1.5; margin:10px 0; }
+  #lista { display:grid; gap:6px; margin-top:12px; }
+  .item { display:flex; align-items:center; gap:8px; padding:6px; background:#1f1b2a; border:1px solid #322c42; border-radius:9px; }
+  .item img { width:38px; height:46px; object-fit:contain; flex:none; background:#0f0d15; border-radius:5px; }
+  .item .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+  .item button { padding:6px 8px !important; font-size:12px; }
+
+  @media (prefers-reduced-motion:reduce) { .balanco { transition:none; } }
+</style>
+</head>
+<body>
+  <div id="raiz">
+    <div id="area">
+      <div id="caixa">
+        <div id="palco">
+          <div id="cortica"></div>
+          <div id="papeis"></div>
+          <img id="layer" src="layer.png" alt="" draggable="false">
+          <div id="dim"></div>
+          <button id="xleitura" aria-label="Fechar leitura" title="Fechar (Esc)">✕</button>
+        </div>
+      </div>
+    </div>
+    <aside id="gm" hidden>
+      <h2>Missões</h2>
+      <button class="principal" id="add">+ Adicionar missão (biblioteca)</button>
+      <div class="dica">Escolha na biblioteca do Owlbear a imagem do papel. Ela aparece no quadro com um alfinete: arraste para posicionar. Os jogadores clicam no papel para ler.</div>
+      <div id="lista"></div>
+    </aside>
+  </div>
+  <button id="x" aria-label="Fechar o quadro" title="Fechar o quadro">✕</button>
+
+<script type="module">
+import OBR from "https://esm.sh/@owlbear-rodeo/sdk@3";
+
+const KEY = "com.cris.missoes/lista";
+const CANAL = "com.cris.missoes/mover";
+const MODAL_ID = "com.cris.missoes/janela";
+
+// ---------- medidas (em pixels do palco 1280 x 720) ----------
+const PALCO = { w: 1280, h: 720 };
+// A parte do quadro que aparece por trás da layer (a janela transparente da imagem).
+// TUDO que importa (papéis, alfinetes) fica aqui dentro; as faixas cobertas pela layer ficam vazias.
+const JANELA = { x: 261, y: 39, w: 741, h: 445 };
+const MARGEM = 12;
+const SEGURA = { x: JANELA.x + MARGEM, y: JANELA.y + MARGEM, w: JANELA.w - 2 * MARGEM, h: JANELA.h - 2 * MARGEM };
+const CAIXA_PAPEL = { w: 150, h: 190 };                // tamanho máximo de cada papel no quadro
+const CORES_PINO = ["#d23a45", "#3b82c4", "#e0ac48", "#3fbf6a", "#a66cf2"];
+
+let lista = [];
+let isGM = false;
+let z = 1;
+let jaMostrou = false;
+let leitura = null;
+let arrasto = null;
+let ultimoEnvio = 0;
+const estado = new Map();     // id -> { el, bal, pino, x, y, tx, ty, ang, vang, base, px }
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...filhos) => { const e = document.createElement(tag); Object.assign(e, props); filhos.forEach(f => e.append(f)); return e; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const textoErro = e => e?.error?.message ?? e?.message ?? JSON.stringify(e);
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+
+// anima com a Web Animations API (se não existir, só aplica o resultado)
+function anima(elemento, quadros, opcoes) {
+  if (!elemento.animate) return Promise.resolve();
+  const a = elemento.animate(quadros, opcoes);
+  return a.finished.catch(() => {});
+}
+
+// ---------- dados ----------
+function normalizar(l) {
+  return (Array.isArray(l) ? l : []).map(p => ({
+    id: String(p.id), nome: String(p.nome ?? "Missão"), url: String(p.url),
+    w: Number(p.w) || 400, h: Number(p.h) || 560,
+    fx: clamp(Number.isFinite(Number(p.fx)) ? Number(p.fx) : 0.5, 0, 1), fy: clamp(Number.isFinite(Number(p.fy)) ? Number(p.fy) : 0, 0, 1),
+    rot: Number(p.rot) || 0, cor: p.cor || CORES_PINO[0]
+  }));
+}
+async function salvar(mutar) {
+  if (!isGM) return;
+  try {
+    const meta = await OBR.room.getMetadata();
+    const nova = structuredClone(normalizar(meta[KEY]));
+    mutar(nova);
+    await OBR.room.setMetadata({ [KEY]: nova });
+  } catch (e) {
+    OBR.notification.show("Não foi possível salvar: " + textoErro(e), "ERROR");
+  }
+}
+
+// ---------- geometria ----------
+function tamanho(p) {
+  const f = Math.min(CAIXA_PAPEL.w / p.w, CAIXA_PAPEL.h / p.h);
+  return { w: p.w * f, h: p.h * f };
+}
+// limites do alfinete (topo-centro do papel) para o papel ficar dentro da área segura
+function limites(p) {
+  const t = tamanho(p);
+  return {
+    minX: (t.w / 2) / SEGURA.w, maxX: 1 - (t.w / 2) / SEGURA.w,
+    minY: 0, maxY: Math.max(0, (SEGURA.h - t.h - 10) / SEGURA.h)
+  };
+}
+function aplicarLimites(p, fx, fy) {
+  const l = limites(p);
+  return { fx: clamp(fx, l.minX, Math.max(l.minX, l.maxX)), fy: clamp(fy, l.minY, l.maxY) };
+}
+const pxDe = (p, fx = p.fx, fy = p.fy) => ({ x: SEGURA.x + fx * SEGURA.w, y: SEGURA.y + fy * SEGURA.h });
+
+// ---------- o alfinete ----------
+const SVG_NS = "http://www.w3.org/2000/svg";
+function alfinete(cor) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 22 28");
+  svg.innerHTML = `
+    <defs><radialGradient id="g${cor.slice(1)}" cx="35%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".35" stop-color="${cor}"/><stop offset="1" stop-color="#000" stop-opacity=".55"/>
+    </radialGradient></defs>
+    <path d="M10.2 17 L11 27.5 L11.8 17Z" fill="#c9c9cf"/>
+    <circle cx="11" cy="10" r="9" fill="${cor}"/>
+    <circle cx="11" cy="10" r="9" fill="url(#g${cor.slice(1)})"/>`;
+  return svg;
+}
+
+// ---------- papéis no quadro ----------
+function criarPapel(p) {
+  const t = tamanho(p);
+  const bal = el("div", { className: "balanco" }, el("img", { src: p.url, alt: "", draggable: false }));
+  const pino = el("div", { className: "pino" }, alfinete(p.cor));
+  bal.append(pino);
+  const papel = el("div", { className: "papel" }, bal);
+  papel.dataset.id = p.id;
+  papel.style.width = t.w + "px";
+  papel.style.height = t.h + "px";
+  bal.style.width = "100%"; bal.style.height = "100%";
+  $("papeis").append(papel);
+  const s = { el: papel, bal, pino, x: 0, y: 0, tx: 0, ty: 0, ang: 0, vang: 0, base: p.rot, vx: 0 };
+  estado.set(p.id, s);
+  ligarEventos(p.id, papel);
+  return s;
+}
+
+function posicionar(s, p, entrada) {
+  const t = tamanho(p);
+  const c = aplicarLimites(p, p.fx, p.fy);
+  const pos = pxDe(p, c.fx, c.fy);
+  s.tx = pos.x - t.w / 2;
+  s.ty = pos.y - 10;
+  s.base = p.rot;
+  if (entrada) { s.x = s.tx; s.y = s.ty - 90; s.ang = 16; s.vang = 0; }
+}
+
+function sincronizar() {
+  const ids = new Set(lista.map(p => p.id));
+  for (const [id, s] of estado) if (!ids.has(id)) { s.el.remove(); estado.delete(id); if (leitura?.id === id) fecharLeitura(true); }
+  for (const p of lista) {
+    let s = estado.get(p.id);
+    const novo = !s;
+    if (novo) s = criarPapel(p);
+    else {
+      const t = tamanho(p);
+      s.el.style.width = t.w + "px"; s.el.style.height = t.h + "px";
+      s.bal.querySelector("img").src = p.url;
+    }
+    if (!(arrasto && arrasto.id === p.id)) posicionar(s, p, novo && jaMostrou);
+    if (novo && !jaMostrou) { s.x = s.tx; s.y = s.ty; s.ang = p.rot; }
+  }
+  jaMostrou = true;
+  energizar();
+}
+
+// ---------- física do balanço (pêndulo preso ao alfinete) ----------
+let rodando = false;
+function energizar() { if (!rodando) { rodando = true; requestAnimationFrame(passo); } }
+function passo() {
+  let movendo = false;
+  for (const s of estado.values()) {
+    const antes = s.x;
+    // posição: segue o alvo (arrastando = vai direto)
+    s.x += (s.tx - s.x) * 0.35;
+    s.y += (s.ty - s.y) * 0.35;
+    if (Math.abs(s.tx - s.x) < 0.05) s.x = s.tx;
+    if (Math.abs(s.ty - s.y) < 0.05) s.y = s.ty;
+    const vx = s.x - antes;
+    // o papel "fica para trás" quando o alfinete anda, e balança até parar
+    const alvo = s.base + clamp(vx * 1.6, -28, 28);
+    s.vang += (alvo - s.ang) * 0.09 - s.vang * 0.12;
+    s.ang += s.vang;
+    s.el.style.left = s.x + "px";
+    s.el.style.top = s.y + "px";
+    s.bal.style.transform = `rotate(${s.ang.toFixed(2)}deg)`;
+    if (Math.abs(s.tx - s.x) > 0.05 || Math.abs(s.ty - s.y) > 0.05 || Math.abs(s.vang) > 0.02 || Math.abs(s.ang - s.base) > 0.08) movendo = true;
+  }
+  if (movendo) requestAnimationFrame(passo); else rodando = false;
+}
+
+// ---------- arrastar (só o mestre) e clicar ----------
+function paraPalco(ev) {
+  const r = $("palco").getBoundingClientRect();
+  return { x: (ev.clientX - r.left) / z, y: (ev.clientY - r.top) / z };
+}
+
+function ligarEventos(id, papel) {
+  papel.addEventListener("pointerdown", ev => {
+    if (!isGM || ev.button !== 0 || leitura) return;
+    const p = lista.find(x => x.id === id), s = estado.get(id);
+    if (!p || !s) return;
+    ev.preventDefault();
+    const q = paraPalco(ev);
+    const pos = pxDe(p);
+    arrasto = { id, dx: q.x - pos.x, dy: q.y - pos.y, moveu: false, sx: ev.clientX, sy: ev.clientY, fx: p.fx, fy: p.fy };
+    papel.setPointerCapture?.(ev.pointerId);
+  });
+  papel.addEventListener("pointermove", ev => {
+    if (!arrasto || arrasto.id !== id) return;
+    if (!arrasto.moveu && Math.hypot(ev.clientX - arrasto.sx, ev.clientY - arrasto.sy) > 4) { arrasto.moveu = true; papel.classList.add("arrastando"); }
+    if (!arrasto.moveu) return;
+    const p = lista.find(x => x.id === id), s = estado.get(id);
+    const q = paraPalco(ev);
+    const c = aplicarLimites(p, (q.x - arrasto.dx - SEGURA.x) / SEGURA.w, (q.y - arrasto.dy - SEGURA.y) / SEGURA.h);
+    arrasto.fx = c.fx; arrasto.fy = c.fy;
+    const t = tamanho(p), pos = pxDe(p, c.fx, c.fy);
+    s.tx = pos.x - t.w / 2; s.ty = pos.y - 10;
+    energizar();
+    const agora = performance.now();
+    if (agora - ultimoEnvio > 70) { ultimoEnvio = agora; OBR.broadcast.sendMessage(CANAL, { id, fx: c.fx, fy: c.fy }).catch(() => {}); }
+  });
+  const soltar = async () => {
+    const a = arrasto;
+    if (!a || a.id !== id) return;
+    arrasto = null;
+    papel.classList.remove("arrastando");
+    if (a.moveu) await salvar(l => { const x = l.find(q => q.id === id); if (x) { x.fx = a.fx; x.fy = a.fy; } });
+    else abrirLeitura(id);   // o mestre também pode ler com um clique sem arrastar
+  };
+  papel.addEventListener("pointerup", soltar);
+  papel.addEventListener("pointercancel", () => { arrasto = null; papel.classList.remove("arrastando"); sincronizar(); });
+  papel.addEventListener("click", () => { if (!isGM) abrirLeitura(id); });
+}
+
+// outros clientes veem o mestre arrastando ao vivo
+function aoReceberMovimento(dados) {
+  const p = lista.find(x => x.id === dados?.id), s = p && estado.get(p.id);
+  if (!s || arrasto?.id === p.id) return;
+  const c = aplicarLimites(p, Number(dados.fx), Number(dados.fy));
+  const t = tamanho(p), pos = pxDe(p, c.fx, c.fy);
+  s.tx = pos.x - t.w / 2; s.ty = pos.y - 10;
+  energizar();
+}
+
+// ---------- ler: o papel sai do quadro e vem para perto ----------
+function alvoLeitura(p) {
+  const f = Math.min(900 / p.w, 600 / p.h, 2.5);
+  const tw = p.w * f, th = p.h * f;
+  return { tw, th, tx: PALCO.w / 2, ty: Math.max(64, (PALCO.h - th) / 2 + 22) };
+}
+
+async function abrirLeitura(id) {
+  if (leitura) return;
+  const p = lista.find(x => x.id === id), s = estado.get(id);
+  if (!p || !s) return;
+  leitura = { id, ocupado: true };
+  const t = tamanho(p);
+  const a = alvoLeitura(p);
+
+  // 1) o alfinete é retirado
+  s.pino.querySelectorAll("svg").forEach(v => v.getAnimations?.().forEach(x => x.cancel()));
+  const svgPino = s.pino.querySelector("svg");
+  anima(svgPino, [
+    { transform: "translate(0,0) rotate(0deg) scale(1)", opacity: 1 },
+    { transform: "translate(-6px,-34px) rotate(-35deg) scale(1.25)", opacity: 0 }
+  ], { duration: 380, easing: "ease-in", fill: "forwards" });
+  await esperar(240);
+
+  // 2) o papel se solta e vem para perto
+  const voando = el("div", { id: "voando" }, el("img", { src: p.url, alt: "" }));
+  voando.style.width = a.tw + "px";
+  voando.style.height = a.th + "px";
+  voando.style.marginLeft = -a.tw / 2 + "px";
+  $("palco").append(voando);
+  leitura.voando = voando;
+  const pos = { x: s.x + t.w / 2, y: s.y + 10 };
+  leitura.volta = `translate(${pos.x}px, ${pos.y}px) rotate(${s.ang}deg) scale(${t.w / a.tw})`;
+  leitura.ida = `translate(${a.tx}px, ${a.ty}px) rotate(0deg) scale(1)`;
+  voando.style.transform = leitura.ida;
+  s.el.style.visibility = "hidden";
+  $("dim").classList.add("on");
+  anima($("dim"), [{ opacity: 0 }, { opacity: 1 }], { duration: 450, fill: "forwards" });
+  await anima(voando, [{ transform: leitura.volta }, { transform: leitura.ida }], { duration: 700, easing: "cubic-bezier(.2,.8,.2,1)" });
+
+  // 3) o X aparece acima do papel
+  const xl = $("xleitura");
+  xl.style.left = clamp(a.tx + a.tw / 2 - 19, 6, PALCO.w - 44) + "px";
+  xl.style.top = Math.max(8, a.ty - 50) + "px";
+  xl.classList.add("on");
+  leitura.ocupado = false;
+}
+
+async function fecharLeitura(rapido = false) {
+  if (!leitura || leitura.ocupado) return;
+  const { id, voando } = leitura;
+  leitura.ocupado = true;
+  $("xleitura").classList.remove("on");
+  const s = estado.get(id), p = lista.find(x => x.id === id);
+
+  if (s && p && !rapido) {
+    // o papel volta para o quadro, na posição onde ele está agora
+    const t = tamanho(p), a = alvoLeitura(p);
+    const volta = `translate(${s.x + t.w / 2}px, ${s.y + 10}px) rotate(${s.ang}deg) scale(${t.w / a.tw})`;
+    anima($("dim"), [{ opacity: 1 }, { opacity: 0 }], { duration: 450, fill: "forwards" });
+    await anima(voando, [{ transform: leitura.ida }, { transform: volta }], { duration: 620, easing: "cubic-bezier(.5,0,.3,1)", fill: "forwards" });
+    s.el.style.visibility = "";
+    voando.remove();
+    // 4) o alfinete volta a ser espetado
+    const svgPino = s.pino.querySelector("svg");
+    svgPino.getAnimations?.().forEach(x => x.cancel());
+    await anima(svgPino, [
+      { transform: "translate(0,-30px) scale(1.5)", opacity: 0 },
+      { transform: "translate(0,2px) scale(.9)", opacity: 1, offset: .7 },
+      { transform: "translate(0,0) scale(1)", opacity: 1 }
+    ], { duration: 420, easing: "ease-out" });
+  } else {
+    voando?.remove();
+    if (s) { s.el.style.visibility = ""; s.pino.querySelector("svg").getAnimations?.().forEach(x => x.cancel()); }
+    $("dim").getAnimations?.().forEach(x => x.cancel());
+  }
+  $("dim").classList.remove("on");
+  $("dim").style.opacity = "0";
+  leitura = null;
+}
+
+$("dim").addEventListener("click", () => fecharLeitura());
+$("xleitura").addEventListener("click", () => fecharLeitura());
+
+// ---------- painel do mestre ----------
+function renderLista() {
+  const box = $("lista");
+  box.replaceChildren(...lista.map(p => {
+    const ler = el("button", { textContent: "Ler" });
+    ler.addEventListener("click", () => abrirLeitura(p.id));
+    let confirmando = false;
+    const rem = el("button", { className: "perigo", textContent: "✕", title: "Remover do quadro" });
+    rem.addEventListener("click", () => {
+      if (!confirmando) { confirmando = true; rem.textContent = "Certeza?"; return; }
+      salvar(l => { const i = l.findIndex(x => x.id === p.id); if (i >= 0) l.splice(i, 1); });
+    });
+    return el("div", { className: "item" }, el("img", { src: p.url, alt: "" }), el("div", { className: "nm", textContent: p.nome }), ler, rem);
+  }));
+}
+
+function vagaLivre() {
+  // grade de 5 colunas x 2 linhas; usa a primeira vaga sem papel por perto
+  const cols = 5, linhas = 2;
+  for (let r = 0; r < linhas; r++) {
+    for (let c = 0; c < cols; c++) {
+      const fx = (c + 0.5) / cols, fy = 0.04 + r * 0.46;
+      if (!lista.some(p => Math.hypot((p.fx - fx) * SEGURA.w, (p.fy - fy) * SEGURA.h) < 90)) return { fx, fy };
+    }
+  }
+  return { fx: 0.2 + Math.random() * 0.6, fy: Math.random() * 0.5 };
+}
+
+$("add").addEventListener("click", async () => {
+  if (!isGM) return;
+  try {
+    const imagens = await OBR.assets.downloadImages(false);
+    const img = imagens?.[0];
+    const url = img?.image?.url;
+    if (!url) return;
+    const v = vagaLivre();
+    const novo = {
+      id: crypto.randomUUID(), nome: img.name || "Missão", url,
+      w: img.image.width || 400, h: img.image.height || 560,
+      fx: v.fx, fy: v.fy, rot: Math.round((Math.random() * 8 - 4) * 10) / 10,
+      cor: CORES_PINO[Math.floor(Math.random() * CORES_PINO.length)]
+    };
+    const c = aplicarLimites(novo, novo.fx, novo.fy);
+    novo.fx = c.fx; novo.fy = c.fy;
+    await salvar(l => l.push(novo));
+  } catch (e) {
+    OBR.notification.show("Não foi possível abrir a biblioteca.", "ERROR");
+  }
+});
+
+// ---------- tamanho e fechar ----------
+function ajustar() {
+  const a = $("area").getBoundingClientRect();
+  z = Math.max(0.2, Math.min(a.width / PALCO.w, a.height / PALCO.h));
+  $("caixa").style.width = PALCO.w * z + "px";
+  $("caixa").style.height = PALCO.h * z + "px";
+  $("palco").style.transform = `scale(${z})`;
+}
+const fechar = () => OBR.modal.close(MODAL_ID);
+$("x").addEventListener("click", fechar);
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (leitura) fecharLeitura(); else fechar();
+});
+
+// ---------- início ----------
+OBR.onReady(async () => {
+  isGM = (await OBR.player.getRole()) === "GM";
+  lista = normalizar((await OBR.room.getMetadata())[KEY]);
+  $("caixa").classList.toggle("gm", isGM);
+  $("caixa").classList.toggle("jogador", !isGM);
+  $("gm").hidden = !isGM;
+  ajustar();
+  new ResizeObserver(ajustar).observe($("area"));
+  sincronizar();
+  if (isGM) renderLista();
+
+  OBR.room.onMetadataChange(m => {
+    lista = normalizar(m[KEY]);
+    sincronizar();
+    if (isGM) renderLista();
+  });
+  OBR.broadcast.onMessage(CANAL, ev => aoReceberMovimento(ev.data));
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Cris Quadro de Missões - segundo plano</title>
+</head>
+<body>
+<script type="module">
+// Ao clicar no ícone da extensão, abre o quadro numa janela só para quem clicou.
+import OBR from "https://esm.sh/@owlbear-rodeo/sdk@3";
+
+const MODAL_ID = "com.cris.missoes/janela";
+
+async function abrirQuadro() {
+  try {
+    const [W, H] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
+    await OBR.modal.close(MODAL_ID).catch(() => {});
+    await OBR.modal.open({
+      id: MODAL_ID,
+      url: new URL("quadro.html", location.href).href,
+      width: Math.round(W - 90),     // menos que a tela, para não aparecer barra de rolagem
+      height: Math.round(H - 90),
+      hidePaper: true
+    });
+  } catch (e) {
+    OBR.notification.show("Não foi possível abrir o quadro.", "ERROR");
+  }
+}
+
+OBR.onReady(() => {
+  OBR.action.onOpenChange(async aberto => {
+    if (!aberto) return;
+    await abrirQuadro();
+    OBR.action.close();
+  });
+});
+</script>
+</body>
+</html>
